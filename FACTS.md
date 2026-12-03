@@ -228,6 +228,25 @@ Attempts whose `UserName` matches no username in `employee_data.csv`. *Join:* lo
 | 4 | IGhelardoni30 | 7 of 13 | 3 of 13 | 2022-05-02 | 2022-11-30 | Yes |
 | 5 | MHenric52 | 9 of 13 | 4 of 13 | 2022-05-03 | 2022-11-30 | Yes |
 
+## Holidays
+
+**Expectation:** the company is closed on 5/30, 7/4, 9/5 and 11/24/2022, so logins on these days should be far below a normal workday (baseline A) and close to a weekend day (baseline C).
+
+- **Baseline A — expected if open:** average daily logins on the same weekday, May 1 – Nov 30, 2022, excluding the holidays themselves (Monday: 8,094.82 over 28 Mondays; Thursday: 8,003.69 over 29 Thursdays).
+- **Baseline C — what closed looks like:** average weekend day, 1,347.31 logins (61 Saturdays and Sundays).
+- **Normal-range cutoff:** 7,293 logins — the lowest of the 149 non-holiday workdays (Mon–Fri), on 2022-09-15. A holiday at or above this is within the normal range of an open workday. (Highest non-holiday workday: 8,896 on 2022-11-09.)
+
+| Date | Weekday | Actual logins | Expected (A) | Difference vs. A | % vs. A | Weekend avg (C) | Within normal range? |
+|---|---|---:|---:|---:|---:|---:|---|
+| 2022-05-30 | Monday | 164 | 8,094.82 | -7,930.82 | -97.97% | 1,347.31 | No |
+| 2022-07-04 | Monday | 8,533 | 8,094.82 | +438.18 | +5.41% | 1,347.31 | Yes |
+| 2022-09-05 | Monday | 169 | 8,094.82 | -7,925.82 | -97.91% | 1,347.31 | No |
+| 2022-11-24 | Thursday | 180 | 8,003.69 | -7,823.69 | -97.75% | 1,347.31 | No |
+
+![Logins on 2022 company holidays: actual vs. expected](holiday_logins.png)
+
+Also saved as `holiday_summary.csv`.
+
 ## Full list: logins after termination
 
 All 4,595 logins, sorted by `LogEntry` ascending. Also saved as `post_termination_logins.csv`.

@@ -23,8 +23,12 @@ FAILURE_RATE_CHART = ROOT / "failure_rate_top15.png"
 POST_TERMINATION = ROOT / "post_termination_logins.csv"
 MISSING_ENTRIES = ROOT / "missing_log_entries.csv"
 GAP_NEIGHBORS = ROOT / "gap_neighbors.csv"
+HOLIDAY_SUMMARY = ROOT / "holiday_summary.csv"
+HOLIDAY_CHART = ROOT / "holiday_logins.png"
 
 AS_OF = pd.Timestamp("2022-12-01")  # "today" per POLICY.md
+LOG_START, LOG_END = pd.Timestamp("2022-05-01"), pd.Timestamp("2022-11-30")
+HOLIDAYS = pd.to_datetime(["2022-05-30", "2022-07-04", "2022-09-05", "2022-11-24"])
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -602,6 +606,130 @@ def gap_neighbor_analysis(log, min_neighbor_rows=5, top_n=5):
     return lines
 
 
+def daily_login_counts(log):
+    """Login attempts on every calendar day of the log period (a day with no
+    logins is a real 0)."""
+    days = pd.date_range(LOG_START, LOG_END, freq="D")
+    return log["Date"].value_counts().reindex(days, fill_value=0).sort_index()
+
+
+def holiday_chart(summary, baseline_c):
+    """Actual vs. baseline A for each holiday, with baseline C as a line."""
+    text, muted, grid = "#191919", "#666666", "#e5e5e5"
+    actual_color, expected_color = "#257de0", "#b8b8b8"
+
+    fig, ax = plt.subplots(figsize=(9, 5), dpi=200)
+    fig.patch.set_facecolor("white")
+    x = range(len(summary))
+    width = 0.36
+    labels = [f"{d:%b %-d}\n{w}" for d, w in zip(summary["Date"], summary["Weekday"])]
+
+    actual = ax.bar([i - width / 2 for i in x], summary["ActualLogins"], width,
+                    color=actual_color, label="Actual logins", zorder=2)
+    expected = ax.bar([i + width / 2 for i in x], summary["ExpectedA"], width,
+                      color=expected_color,
+                      label="Expected: same-weekday average (baseline A)", zorder=2)
+    for bars in (actual, expected):
+        for bar in bars:
+            ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 120,
+                    f"{bar.get_height():,.0f}", ha="center", va="bottom",
+                    fontsize=8, color=text)
+
+    ax.axhline(baseline_c, color=text, linestyle="--", linewidth=1, zorder=3,
+               label=f"Average weekend day, closed reference (baseline C): "
+                     f"{baseline_c:,.0f}")
+
+    ax.set_xticks(list(x), labels)
+    ax.set_ylim(0, max(summary["ActualLogins"].max(), summary["ExpectedA"].max()) * 1.15)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.set_title("Logins on 2022 company holidays: actual vs. expected",
+                 loc="left", fontsize=12, color=text, pad=12)
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.14), ncol=1,
+              frameon=False, fontsize=8, labelcolor=text)
+    ax.grid(axis="y", color=grid, linewidth=0.8, zorder=0)
+    ax.tick_params(colors=muted, length=0, labelsize=9)
+    for side in ["top", "right", "left"]:
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(muted)
+    fig.tight_layout()
+    fig.savefig(HOLIDAY_CHART)
+    plt.close(fig)
+    return HOLIDAY_CHART.name
+
+
+def holiday_analysis(log):
+    """Were there fewer logins than expected on the four company holidays?
+
+    Baseline A (expected): average logins on the same weekday, May-Nov,
+    excluding the holidays. Baseline C (closed reference): average weekend day.
+    Normal-range cutoff: the lowest non-holiday workday.
+    """
+    daily = daily_login_counts(log)
+    regular = daily.drop(HOLIDAYS)
+    weekday_avg = regular.groupby(regular.index.dayofweek).mean()  # baseline A
+    weekend = daily[daily.index.dayofweek >= 5]
+    baseline_c = weekend.mean()
+
+    workdays = regular[regular.index.dayofweek < 5]
+    cutoff, cutoff_day = int(workdays.min()), workdays.idxmin()
+    high, high_day = int(workdays.max()), workdays.idxmax()
+
+    summary = pd.DataFrame({"Date": HOLIDAYS})
+    summary["Weekday"] = summary["Date"].dt.day_name()
+    summary["ActualLogins"] = [int(daily[d]) for d in HOLIDAYS]
+    summary["ExpectedA"] = [weekday_avg[d.dayofweek] for d in HOLIDAYS]
+    summary["DifferenceVsA"] = summary["ActualLogins"] - summary["ExpectedA"]
+    summary["PctDifferenceVsA"] = summary["DifferenceVsA"] / summary["ExpectedA"] * 100
+    summary["BaselineC"] = baseline_c
+    summary["WithinNormalRange"] = (summary["ActualLogins"] >= cutoff).map(
+        {True: "Yes", False: "No"}
+    )
+
+    chart_file = holiday_chart(summary, baseline_c)
+    csv = summary.copy()
+    csv["Date"] = csv["Date"].dt.strftime("%Y-%m-%d")
+    csv.round(2).to_csv(HOLIDAY_SUMMARY, index=False)
+
+    n_same = regular.index.dayofweek.value_counts()
+    lines = [
+        "## Holidays",
+        "",
+        "**Expectation:** the company is closed on 5/30, 7/4, 9/5 and 11/24/2022, "
+        "so logins on these days should be far below a normal workday "
+        "(baseline A) and close to a weekend day (baseline C).",
+        "",
+        "- **Baseline A — expected if open:** average daily logins on the same "
+        "weekday, May 1 – Nov 30, 2022, excluding the holidays themselves "
+        f"(Monday: {weekday_avg[0]:,.2f} over {n_same[0]} Mondays; "
+        f"Thursday: {weekday_avg[3]:,.2f} over {n_same[3]} Thursdays).",
+        f"- **Baseline C — what closed looks like:** average weekend day, "
+        f"{baseline_c:,.2f} logins ({len(weekend)} Saturdays and Sundays).",
+        f"- **Normal-range cutoff:** {cutoff:,} logins — the lowest of the "
+        f"{len(workdays)} non-holiday workdays (Mon–Fri), on "
+        f"{cutoff_day:%Y-%m-%d}. A holiday at or above this is within the "
+        f"normal range of an open workday. (Highest non-holiday workday: "
+        f"{high:,} on {high_day:%Y-%m-%d}.)",
+        "",
+        "| Date | Weekday | Actual logins | Expected (A) | Difference vs. A | "
+        "% vs. A | Weekend avg (C) | Within normal range? |",
+        "|---|---|---:|---:|---:|---:|---:|---|",
+    ]
+    lines += [
+        f"| {r.Date:%Y-%m-%d} | {r.Weekday} | {r.ActualLogins:,} | "
+        f"{r.ExpectedA:,.2f} | {r.DifferenceVsA:+,.2f} | "
+        f"{r.PctDifferenceVsA:+.2f}% | {r.BaselineC:,.2f} | {r.WithinNormalRange} |"
+        for r in summary.itertuples()
+    ]
+    lines += [
+        "",
+        f"![Logins on 2022 company holidays: actual vs. expected]({chart_file})",
+        "",
+        f"Also saved as `{HOLIDAY_SUMMARY.name}`.",
+        "",
+    ]
+    return lines
+
+
 def write_facts(sections, bottom_sections=()):
     """Rewrite FACTS.md from scratch so it always matches the latest run.
 
@@ -637,6 +765,7 @@ def main():
     sections.append(non_employee_logins(log, employees))
     sections.append(missing_log_entries(log))
     sections.append(gap_neighbor_analysis(log))
+    sections.append(holiday_analysis(log))
 
     write_facts(sections, bottom_sections)
 

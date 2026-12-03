@@ -141,6 +141,15 @@ Attempts whose `UserName` matches no username in `employee_data.csv`. *Join:* lo
 | Philippines | 1 | 0.08% |
 | Vietnam | 1 | 0.08% |
 
+## Missing LogEntry numbers
+
+`LogEntry` should increase by exactly 1 for every attempt, with no gaps.
+
+- **Total missing LogEntry numbers:** 439
+- **Range checked:** 5,042,020 to 6,334,638 (lowest to highest `LogEntry` in the log). Deletions before the first or after the last entry cannot be detected from the file.
+- **Rows expected in that range:** 1,292,619 · **rows present:** 1,292,180 · duplicate `LogEntry` values: 0
+- Full list, sorted ascending: `missing_log_entries.csv`
+
 ## Full list: logins after termination
 
 All 4,595 logins, sorted by `LogEntry` ascending. Also saved as `post_termination_logins.csv`.

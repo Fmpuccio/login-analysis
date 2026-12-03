@@ -21,6 +21,7 @@ WEEKDAY_CHART = ROOT / "logins_by_weekday.png"
 EMPLOYEE_LOGINS = ROOT / "employee_logins.csv"
 FAILURE_RATE_CHART = ROOT / "failure_rate_top15.png"
 POST_TERMINATION = ROOT / "post_termination_logins.csv"
+MISSING_ENTRIES = ROOT / "missing_log_entries.csv"
 
 AS_OF = pd.Timestamp("2022-12-01")  # "today" per POLICY.md
 
@@ -436,6 +437,37 @@ def non_employee_logins(log, employees):
     return lines
 
 
+def missing_log_entries(log):
+    """Every LogEntry number missing between the lowest and highest present.
+
+    LogEntry should increase by exactly 1 with no gaps. Saves the full list,
+    sorted ascending, to missing_log_entries.csv.
+    """
+    present = log["LogEntry"]
+    low, high = int(present.min()), int(present.max())
+    expected = high - low + 1
+    duplicates = int(present.duplicated().sum())
+
+    full_range = pd.RangeIndex(low, high + 1)
+    missing = full_range.difference(present.unique()).sort_values()
+    pd.DataFrame({"LogEntry": missing}).to_csv(MISSING_ENTRIES, index=False)
+
+    return [
+        "## Missing LogEntry numbers",
+        "",
+        "`LogEntry` should increase by exactly 1 for every attempt, with no gaps.",
+        "",
+        f"- **Total missing LogEntry numbers:** {len(missing):,}",
+        f"- **Range checked:** {low:,} to {high:,} (lowest to highest "
+        "`LogEntry` in the log). Deletions before the first or after the last "
+        "entry cannot be detected from the file.",
+        f"- **Rows expected in that range:** {expected:,} · **rows present:** "
+        f"{len(present):,} · duplicate `LogEntry` values: {duplicates:,}",
+        f"- Full list, sorted ascending: `{MISSING_ENTRIES.name}`",
+        "",
+    ]
+
+
 def write_facts(sections, bottom_sections=()):
     """Rewrite FACTS.md from scratch so it always matches the latest run.
 
@@ -469,6 +501,7 @@ def main():
 
     sections.append(inactive_accounts(log, employees))
     sections.append(non_employee_logins(log, employees))
+    sections.append(missing_log_entries(log))
 
     write_facts(sections, bottom_sections)
 

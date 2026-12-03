@@ -391,6 +391,51 @@ def inactive_accounts(log, employees, min_days=30):
     return lines
 
 
+def non_employee_logins(log, employees):
+    """Login attempts whose username matches no employee: success vs. failure,
+    and failures broken down by country."""
+    # Left join + keep unmatched rows (anti-join): inner would drop exactly these.
+    joined = log.merge(
+        employees[["UserName"]], on="UserName", how="left", indicator=True
+    )
+    outside = joined[joined["_merge"] == "left_only"]
+
+    n_success = int((outside["LoginSuccess"] == "Success").sum())
+    n_failure = int((outside["LoginSuccess"] == "Failure").sum())
+    usernames = sorted(outside["UserName"].unique())
+
+    failures = outside[outside["LoginSuccess"] == "Failure"]
+    by_country = (
+        failures["Country"].fillna("(blank)").replace("", "(blank)")
+        .value_counts().rename_axis("Country").reset_index(name="Failed")
+        .sort_values(["Failed", "Country"], ascending=[False, True])
+    )
+
+    lines = [
+        "## Non-employee login attempts",
+        "",
+        "Attempts whose `UserName` matches no username in `employee_data.csv`. "
+        "*Join:* log LEFT JOIN employees on `UserName`, keeping only rows with "
+        "no employee match.",
+        "",
+        f"- **Total attempts:** {len(outside):,}",
+        f"  - Successful: {n_success:,} · Failed: {n_failure:,}",
+        f"- **Usernames used:** {', '.join(f'`{u}`' for u in usernames) or 'none'}",
+        f"- **Countries the failures came from:** {len(by_country):,}",
+        "",
+        "**Failed attempts by country**",
+        "",
+        "| Country | Failed attempts | % of these failures |",
+        "|---|---:|---:|",
+    ]
+    lines += [
+        f"| {r.Country} | {r.Failed:,} | {r.Failed / n_failure * 100:.2f}% |"
+        for r in by_country.itertuples()
+    ]
+    lines.append("")
+    return lines
+
+
 def write_facts(sections, bottom_sections=()):
     """Rewrite FACTS.md from scratch so it always matches the latest run.
 
@@ -423,6 +468,7 @@ def main():
     bottom_sections.append(post_term_full)
 
     sections.append(inactive_accounts(log, employees))
+    sections.append(non_employee_logins(log, employees))
 
     write_facts(sections, bottom_sections)
 

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 FACTS = ROOT / "FACTS.md"
 WEEKDAY_CHART = ROOT / "logins_by_weekday.png"
+EMPLOYEE_LOGINS = ROOT / "employee_logins.csv"
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -108,6 +109,53 @@ def basic_login_facts(log, employees):
     return lines
 
 
+def employee_login_counts(log, employees):
+    """Successful and failed logins for every employee -> employee_logins.csv.
+
+    Employees LEFT JOIN per-user log counts: every employee is kept, including
+    those who never appear in the log; non-employee usernames (Admin) drop out.
+    """
+    # Aggregate first so the join is one row per user, not per attempt.
+    counts = (
+        log.groupby(["UserName", "LoginSuccess"]).size().unstack()
+        .reindex(columns=["Success", "Failure"])
+        .rename(columns={"Success": "SuccessfulLogins", "Failure": "FailedLogins"})
+        .reset_index()
+    )
+
+    table = employees.merge(counts, on="UserName", how="left")
+    no_activity = int(table["SuccessfulLogins"].isna().sum())
+
+    # A username absent from the complete log has made zero attempts in the
+    # period: a measured 0, not an unknown. (Rates for these people, e.g.
+    # 0/0, would stay null.)
+    table[["SuccessfulLogins", "FailedLogins"]] = (
+        table[["SuccessfulLogins", "FailedLogins"]].fillna(0).astype(int)
+    )
+    table["EmployeeName"] = table["FirstName"] + " " + table["LastName"]
+    table = table.sort_values(
+        ["SuccessfulLogins", "UserName"], ascending=[False, True]
+    )[["UserName", "EmployeeName", "SuccessfulLogins", "FailedLogins"]]
+    table.to_csv(EMPLOYEE_LOGINS, index=False)
+
+    return [
+        "## Employee login counts",
+        "",
+        f"- **Rows in `{EMPLOYEE_LOGINS.name}`:** {len(table):,}",
+        "  - *Join:* `employee_data.csv` LEFT JOIN per-user counts from the log, "
+        "on `UserName` -- keeps every employee, including those with no log "
+        "activity; non-employee usernames (`Admin`) are excluded. Log counts "
+        "were aggregated per user before joining.",
+        f"  - *Zeros vs. nulls:* {no_activity:,} employees have no rows in the "
+        "log, so the join left their counts null. Their counts are set to 0 "
+        "because the log covers the whole period and they made no attempts -- "
+        "a measured zero. Any rate for them (e.g. failure rate = 0/0) must stay "
+        "null, not 0.",
+        "  - *Sort:* `SuccessfulLogins` descending, ties broken by `UserName` A–Z.",
+        "",
+    ]
+
+
 def write_facts(sections):
     """Rewrite FACTS.md from scratch so it always matches the latest run."""
     header = [
@@ -126,6 +174,7 @@ def main():
     log, employees = load_data()
     sections = [
         basic_login_facts(log, employees),
+        employee_login_counts(log, employees),
     ]
     write_facts(sections)
 

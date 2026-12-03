@@ -19,6 +19,7 @@ DATA = ROOT / "data"
 FACTS = ROOT / "FACTS.md"
 WEEKDAY_CHART = ROOT / "logins_by_weekday.png"
 EMPLOYEE_LOGINS = ROOT / "employee_logins.csv"
+FAILURE_RATE_CHART = ROOT / "failure_rate_top15.png"
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -156,6 +157,104 @@ def employee_login_counts(log, employees):
     ]
 
 
+def failure_rate_chart(top, overall_rate, n_highlight=2):
+    """Horizontal bars of the top failure rates; the top `n_highlight`
+    usernames are highlighted and labeled with why they stand out."""
+    text, muted, grid = "#191919", "#666666", "#e5e5e5"
+    accent, rest = "#257de0", "#b8b8b8"
+
+    labels = []
+    for i, row in enumerate(top.itertuples()):
+        label = row.UserName
+        if i < n_highlight:
+            if not row.IsEmployee:
+                label += " (not an employee)"
+            else:
+                label += f" ({row.Attempts:,} attempts)"
+        labels.append(label)
+    colors = [accent if i < n_highlight else rest for i in range(len(top))]
+
+    fig, ax = plt.subplots(figsize=(9, 6), dpi=200)
+    fig.patch.set_facecolor("white")
+    y = range(len(top))
+    ax.barh(y, top["FailureRate"], height=0.65, color=colors, zorder=2)
+    ax.set_yticks(list(y), labels)
+    # Rank 1 at the top; extra room below the last bar for the line label.
+    ax.set_ylim(len(top) + 0.35, -0.6)
+    for i, rate in enumerate(top["FailureRate"]):
+        ax.text(rate + 1, i, f"{rate:.2f}%", va="center", fontsize=8,
+                color=text if i < n_highlight else muted)
+
+    ax.axvline(overall_rate, color=text, linestyle="--", linewidth=1, zorder=3)
+    ax.text(overall_rate + 1, len(top) - 0.25,
+            f"Overall failure rate {overall_rate:.2f}%",
+            fontsize=8, color=text, va="top")
+
+    ax.set_xlim(0, 110)
+    ax.set_xticks(range(0, 101, 20))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    ax.set_title(
+        f"Top {len(top)} usernames by login failure rate, May 1 – Nov 30, 2022",
+        loc="left", fontsize=12, color=text, pad=12,
+    )
+    ax.grid(axis="x", color=grid, linewidth=0.8, zorder=0)
+    ax.tick_params(colors=muted, length=0, labelsize=9)
+    for i, tick in enumerate(ax.get_yticklabels()):
+        tick.set_color(text if i < n_highlight else muted)
+    for side in ["top", "right", "bottom"]:
+        ax.spines[side].set_visible(False)
+    ax.spines["left"].set_color(muted)
+    fig.tight_layout()
+    fig.savefig(FAILURE_RATE_CHART)
+    plt.close(fig)
+    return FAILURE_RATE_CHART.name
+
+
+def failure_rates(log, employees, top_n=15):
+    """Failure rate (failed / total attempts) for every username in the log,
+    employee or not. Top `top_n` go to FACTS.md with a chart."""
+    rates = (
+        log.assign(Failed=log["LoginSuccess"] == "Failure")
+        .groupby("UserName")
+        .agg(Attempts=("Failed", "size"), Failed=("Failed", "sum"))
+        .reset_index()
+    )
+    # Every username here has >= 1 attempt, so no division by zero.
+    rates["FailureRate"] = rates["Failed"] / rates["Attempts"] * 100
+    # Lookup only -- nobody is dropped for not being an employee.
+    rates["IsEmployee"] = rates["UserName"].isin(employees["UserName"])
+    rates = rates.sort_values(
+        ["FailureRate", "Attempts", "UserName"], ascending=[False, False, True]
+    ).reset_index(drop=True)
+
+    overall = (log["LoginSuccess"] == "Failure").mean() * 100
+    top = rates.head(top_n)
+    chart_file = failure_rate_chart(top, overall)
+
+    lines = [
+        f"## Top {top_n} usernames by failure rate",
+        "",
+        f"Failure rate = failed ÷ total attempts, for all {len(rates):,} "
+        "usernames that appear in the log (employees or not). Sorted by rate "
+        "descending; ties broken by more attempts, then `UserName`. "
+        f"For comparison, the overall failure rate is {overall:.2f}%.",
+        "",
+        "| Rank | UserName | In employee file? | Attempts | Failed | Failure rate |",
+        "|---:|---|---|---:|---:|---:|",
+    ]
+    lines += [
+        f"| {i} | {r.UserName} | {'Yes' if r.IsEmployee else 'No'} | "
+        f"{r.Attempts:,} | {r.Failed:,} | {r.FailureRate:.2f}% |"
+        for i, r in enumerate(top.itertuples(), start=1)
+    ]
+    lines += [
+        "",
+        f"![Top {top_n} usernames by login failure rate]({chart_file})",
+        "",
+    ]
+    return lines
+
+
 def write_facts(sections):
     """Rewrite FACTS.md from scratch so it always matches the latest run."""
     header = [
@@ -175,6 +274,7 @@ def main():
     sections = [
         basic_login_facts(log, employees),
         employee_login_counts(log, employees),
+        failure_rates(log, employees),
     ]
     write_facts(sections)
 

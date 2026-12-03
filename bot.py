@@ -22,6 +22,7 @@ EMPLOYEE_LOGINS = ROOT / "employee_logins.csv"
 FAILURE_RATE_CHART = ROOT / "failure_rate_top15.png"
 POST_TERMINATION = ROOT / "post_termination_logins.csv"
 MISSING_ENTRIES = ROOT / "missing_log_entries.csv"
+GAP_NEIGHBORS = ROOT / "gap_neighbors.csv"
 
 AS_OF = pd.Timestamp("2022-12-01")  # "today" per POLICY.md
 
@@ -468,6 +469,139 @@ def missing_log_entries(log):
     ]
 
 
+def gap_neighbor_analysis(log, min_neighbor_rows=5, top_n=5):
+    """Who appears next to the gaps in LogEntry more than their activity predicts.
+
+    Main method: for each gap (run of consecutive missing LogEntry numbers),
+    take the row just before and just after it. Each user's share of these
+    neighbor rows is divided by their share of all attempts (ratio 1.0 = as
+    expected). Only users with >= `min_neighbor_rows` neighbor rows are
+    ranked. Cross-check: when the gaps happen, and the top users' activity
+    on those days. Every username is treated the same -- no account is
+    excluded or weighted.
+    """
+    by_entry = log.set_index("LogEntry")
+    present = by_entry.index
+    low, high = int(present.min()), int(present.max())
+    missing = pd.Series(pd.RangeIndex(low, high + 1).difference(present))
+
+    # Gaps = runs of consecutive missing numbers.
+    run_id = (missing.diff() != 1).cumsum()
+    gaps = missing.groupby(run_id).agg(["min", "max"]).reset_index(drop=True)
+    gaps["Before"] = gaps["min"] - 1
+    gaps["After"] = gaps["max"] + 1
+    gaps["Date"] = by_entry.loc[gaps["Before"], "Date"].to_numpy()
+    gaps["AfterDate"] = by_entry.loc[gaps["After"], "Date"].to_numpy()
+    spans_two_dates = int((gaps["Date"] != gaps["AfterDate"]).sum())
+
+    # Unique neighbor rows: a row between two gaps is one login, counted once.
+    neighbor_ids = pd.Index(pd.concat([gaps["Before"], gaps["After"]]).unique())
+    neighbors = by_entry.loc[neighbor_ids]
+    n_neighbors = len(neighbors)
+
+    all_share = log["UserName"].value_counts(normalize=True)
+    counts = neighbors["UserName"].value_counts()
+    table = pd.DataFrame({"UserName": counts.index, "NeighborRows": counts.values})
+    table["PctOfAllAttempts"] = table["UserName"].map(all_share) * 100
+    table["PctOfNeighborRows"] = table["NeighborRows"] / n_neighbors * 100
+    table["ExpectedNeighborRows"] = table["PctOfAllAttempts"] / 100 * n_neighbors
+    table["Ratio"] = table["PctOfNeighborRows"] / table["PctOfAllAttempts"]
+    table["Ranked"] = table["NeighborRows"] >= min_neighbor_rows
+
+    ranked = table[table["Ranked"]].sort_values(
+        ["Ratio", "NeighborRows", "UserName"], ascending=[False, False, True]
+    ).reset_index(drop=True)
+    ranked["Rank"] = ranked.index + 1
+    unranked = table[~table["Ranked"]].sort_values(
+        ["NeighborRows", "UserName"], ascending=[False, True]
+    )
+    csv = pd.concat([ranked, unranked], ignore_index=True)
+    csv["Rank"] = csv["Rank"].astype("Int64")  # blank for unranked users
+    csv["Ranked"] = csv["Ranked"].map({True: "Yes", False: "No"})
+    csv[[
+        "Rank", "UserName", "NeighborRows", "ExpectedNeighborRows",
+        "PctOfNeighborRows", "PctOfAllAttempts", "Ratio", "Ranked",
+    ]].round(4).to_csv(GAP_NEIGHBORS, index=False)
+
+    # Cross-check: when the gaps happen.
+    gap_dates = gaps.groupby("Date").size()
+    neighbor_days = set(neighbors["Date"])
+    first_gap, last_gap = gap_dates.index.min(), gap_dates.index.max()
+
+    lines = [
+        "## Who was active around the missing records",
+        "",
+        "*Method:* a **gap** is a run of consecutive missing `LogEntry` numbers. "
+        "Its **neighbor rows** are the log rows just before and just after it "
+        "(a row between two gaps is counted once). **Ratio** = a user's share "
+        "of neighbor rows ÷ their share of all attempts; 1.00 means they sit "
+        "next to gaps exactly as often as their activity predicts. "
+        "**Expected neighbor rows** = share of all attempts × total neighbor rows. "
+        f"Only users with at least **{min_neighbor_rows} neighbor rows** are "
+        "ranked: most users have 1–2 (the typical user would be expected to have "
+        "about 1.3), and below 5 a single row moves the ratio by 20–100%, so "
+        "small samples would top the list by chance. All usernames are treated "
+        "the same. This is circumstantial evidence: the log records logins, "
+        "not deletions.",
+        "",
+        f"- **Gaps:** {len(gaps):,} (from {len(missing):,} missing numbers)",
+        f"- **Unique neighbor rows:** {n_neighbors:,}, from "
+        f"{len(table):,} users",
+        f"- **Users ranked (≥ {min_neighbor_rows} neighbor rows):** {len(ranked):,}; "
+        f"the rest are in `{GAP_NEIGHBORS.name}` marked unranked.",
+        f"- **Gap date range:** {first_gap:%Y-%m-%d} to {last_gap:%Y-%m-%d}, "
+        f"on {len(gap_dates):,} distinct dates (a gap is dated by the row "
+        f"just before it; gaps spanning two dates: {spans_two_dates:,}).",
+        "",
+        "**Gaps per date**",
+        "",
+        "| Date | Weekday | Gaps |",
+        "|---|---|---:|",
+    ]
+    lines += [
+        f"| {d:%Y-%m-%d} | {d:%A} | {n:,} |" for d, n in gap_dates.items()
+    ]
+    lines += [
+        "",
+        f"**Ranking: users with ≥ {min_neighbor_rows} neighbor rows, by ratio**",
+        "",
+        "| Rank | UserName | Neighbor rows | Expected neighbor rows | "
+        "% of neighbor rows | % of all attempts | Ratio |",
+        "|---:|---|---:|---:|---:|---:|---:|",
+    ]
+    lines += [
+        f"| {r.Rank} | {r.UserName} | {r.NeighborRows:,} | "
+        f"{r.ExpectedNeighborRows:.2f} | {r.PctOfNeighborRows:.2f}% | "
+        f"{r.PctOfAllAttempts:.2f}% | {r.Ratio:.2f} |"
+        for r in ranked.itertuples()
+    ]
+
+    # Cross-check the top users against the gap days.
+    lines += [
+        "",
+        f"**Cross-check: top {top_n} by ratio vs. the {len(neighbor_days)} days "
+        "with gap neighbors**",
+        "",
+        "| Rank | UserName | Gap days with any login | Gap days as a neighbor | "
+        "First login | Last login | Active across whole gap period? |",
+        "|---:|---|---:|---:|---|---|---|",
+    ]
+    for r in ranked.head(top_n).itertuples():
+        user_log = log[log["UserName"] == r.UserName]
+        active_days = set(user_log["Date"])
+        as_neighbor = set(neighbors.loc[neighbors["UserName"] == r.UserName, "Date"])
+        first, last = user_log["Date"].min(), user_log["Date"].max()
+        whole = "Yes" if first <= first_gap and last >= last_gap else "No"
+        lines.append(
+            f"| {r.Rank} | {r.UserName} | "
+            f"{len(active_days & neighbor_days)} of {len(neighbor_days)} | "
+            f"{len(as_neighbor)} of {len(neighbor_days)} | "
+            f"{first:%Y-%m-%d} | {last:%Y-%m-%d} | {whole} |"
+        )
+    lines.append("")
+    return lines
+
+
 def write_facts(sections, bottom_sections=()):
     """Rewrite FACTS.md from scratch so it always matches the latest run.
 
@@ -502,6 +636,7 @@ def main():
     sections.append(inactive_accounts(log, employees))
     sections.append(non_employee_logins(log, employees))
     sections.append(missing_log_entries(log))
+    sections.append(gap_neighbor_analysis(log))
 
     write_facts(sections, bottom_sections)
 

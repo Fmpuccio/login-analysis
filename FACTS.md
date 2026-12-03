@@ -150,6 +150,84 @@ Attempts whose `UserName` matches no username in `employee_data.csv`. *Join:* lo
 - **Rows expected in that range:** 1,292,619 · **rows present:** 1,292,180 · duplicate `LogEntry` values: 0
 - Full list, sorted ascending: `missing_log_entries.csv`
 
+## Who was active around the missing records
+
+*Method:* a **gap** is a run of consecutive missing `LogEntry` numbers. Its **neighbor rows** are the log rows just before and just after it (a row between two gaps is counted once). **Ratio** = a user's share of neighbor rows ÷ their share of all attempts; 1.00 means they sit next to gaps exactly as often as their activity predicts. **Expected neighbor rows** = share of all attempts × total neighbor rows. Only users with at least **5 neighbor rows** are ranked: most users have 1–2 (the typical user would be expected to have about 1.3), and below 5 a single row moves the ratio by 20–100%, so small samples would top the list by chance. All usernames are treated the same. This is circumstantial evidence: the log records logins, not deletions.
+
+- **Gaps:** 418 (from 439 missing numbers)
+- **Unique neighbor rows:** 810, from 340 users
+- **Users ranked (≥ 5 neighbor rows):** 36; the rest are in `gap_neighbors.csv` marked unranked.
+- **Gap date range:** 2022-05-28 to 2022-08-09, on 13 distinct dates (a gap is dated by the row just before it; gaps spanning two dates: 1).
+
+**Gaps per date**
+
+| Date | Weekday | Gaps |
+|---|---|---:|
+| 2022-05-28 | Saturday | 34 |
+| 2022-05-30 | Monday | 1 |
+| 2022-05-31 | Tuesday | 19 |
+| 2022-06-01 | Wednesday | 53 |
+| 2022-06-02 | Thursday | 32 |
+| 2022-06-07 | Tuesday | 31 |
+| 2022-08-02 | Tuesday | 24 |
+| 2022-08-03 | Wednesday | 42 |
+| 2022-08-04 | Thursday | 58 |
+| 2022-08-05 | Friday | 11 |
+| 2022-08-06 | Saturday | 15 |
+| 2022-08-08 | Monday | 57 |
+| 2022-08-09 | Tuesday | 41 |
+
+**Ranking: users with ≥ 5 neighbor rows, by ratio**
+
+| Rank | UserName | Neighbor rows | Expected neighbor rows | % of neighbor rows | % of all attempts | Ratio |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | ECarluccio12 | 11 | 1.48 | 1.36% | 0.18% | 7.41 |
+| 2 | EWigmore69 | 5 | 0.77 | 0.62% | 0.10% | 6.46 |
+| 3 | CBelvin7 | 12 | 2.54 | 1.48% | 0.31% | 4.72 |
+| 4 | IGhelardoni30 | 7 | 1.92 | 0.86% | 0.24% | 3.65 |
+| 5 | MHenric52 | 5 | 1.44 | 0.62% | 0.18% | 3.46 |
+| 6 | SMundell30 | 10 | 2.98 | 1.23% | 0.37% | 3.36 |
+| 7 | DElson29 | 17 | 5.21 | 2.10% | 0.64% | 3.26 |
+| 8 | SUff93 | 5 | 1.56 | 0.62% | 0.19% | 3.20 |
+| 9 | OYanov38 | 6 | 2.07 | 0.74% | 0.26% | 2.90 |
+| 10 | DTzuker11 | 8 | 2.79 | 0.99% | 0.34% | 2.86 |
+| 11 | HJosephson14 | 11 | 3.86 | 1.36% | 0.48% | 2.85 |
+| 12 | CMcSwan93 | 6 | 2.11 | 0.74% | 0.26% | 2.84 |
+| 13 | ZGobert52 | 10 | 3.56 | 1.23% | 0.44% | 2.81 |
+| 14 | HGristhwaite53 | 6 | 2.16 | 0.74% | 0.27% | 2.78 |
+| 15 | AOddie69 | 6 | 2.27 | 0.74% | 0.28% | 2.64 |
+| 16 | OMatas80 | 5 | 1.97 | 0.62% | 0.24% | 2.53 |
+| 17 | EDoveston85 | 6 | 2.65 | 0.74% | 0.33% | 2.27 |
+| 18 | MFedynski42 | 5 | 2.22 | 0.62% | 0.27% | 2.25 |
+| 19 | JBachman67 | 10 | 4.54 | 1.23% | 0.56% | 2.20 |
+| 20 | RBirkhead8 | 5 | 2.29 | 0.62% | 0.28% | 2.19 |
+| 21 | HMacMenamin51 | 10 | 4.81 | 1.23% | 0.59% | 2.08 |
+| 22 | IAbberley18 | 11 | 5.62 | 1.36% | 0.69% | 1.96 |
+| 23 | GDaingerfield7 | 7 | 3.87 | 0.86% | 0.48% | 1.81 |
+| 24 | JMace47 | 9 | 4.99 | 1.11% | 0.62% | 1.80 |
+| 25 | DTorre73 | 5 | 2.79 | 0.62% | 0.34% | 1.79 |
+| 26 | GBuxton45 | 5 | 2.91 | 0.62% | 0.36% | 1.72 |
+| 27 | PSpadazzi8 | 7 | 4.09 | 0.86% | 0.51% | 1.71 |
+| 28 | AAkett29 | 7 | 4.38 | 0.86% | 0.54% | 1.60 |
+| 29 | ABovaird72 | 7 | 4.45 | 0.86% | 0.55% | 1.57 |
+| 30 | SCraigmyle23 | 7 | 5.53 | 0.86% | 0.68% | 1.27 |
+| 31 | MPhillpot35 | 6 | 5.21 | 0.74% | 0.64% | 1.15 |
+| 32 | BBlint37 | 5 | 4.75 | 0.62% | 0.59% | 1.05 |
+| 33 | SBenito53 | 7 | 6.72 | 0.86% | 0.83% | 1.04 |
+| 34 | GEmons23 | 7 | 7.30 | 0.86% | 0.90% | 0.96 |
+| 35 | CGeri66 | 5 | 5.63 | 0.62% | 0.70% | 0.89 |
+| 36 | GWhitelock12 | 6 | 7.14 | 0.74% | 0.88% | 0.84 |
+
+**Cross-check: top 5 by ratio vs. the 13 days with gap neighbors**
+
+| Rank | UserName | Gap days with any login | Gap days as a neighbor | First login | Last login | Active across whole gap period? |
+|---:|---|---:|---:|---|---|---|
+| 1 | ECarluccio12 | 10 of 13 | 7 of 13 | 2022-05-03 | 2022-11-30 | Yes |
+| 2 | EWigmore69 | 12 of 13 | 4 of 13 | 2022-05-02 | 2022-11-29 | Yes |
+| 3 | CBelvin7 | 10 of 13 | 4 of 13 | 2022-05-02 | 2022-11-29 | Yes |
+| 4 | IGhelardoni30 | 7 of 13 | 3 of 13 | 2022-05-02 | 2022-11-30 | Yes |
+| 5 | MHenric52 | 9 of 13 | 4 of 13 | 2022-05-03 | 2022-11-30 | Yes |
+
 ## Full list: logins after termination
 
 All 4,595 logins, sorted by `LogEntry` ascending. Also saved as `post_termination_logins.csv`.

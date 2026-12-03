@@ -22,6 +22,8 @@ EMPLOYEE_LOGINS = ROOT / "employee_logins.csv"
 FAILURE_RATE_CHART = ROOT / "failure_rate_top15.png"
 POST_TERMINATION = ROOT / "post_termination_logins.csv"
 
+AS_OF = pd.Timestamp("2022-12-01")  # "today" per POLICY.md
+
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
@@ -344,6 +346,51 @@ def post_termination_logins(log, employees):
     return summary, full
 
 
+def inactive_accounts(log, employees, min_days=30):
+    """Not-terminated employees with at least one successful login whose last
+    successful login was `min_days` or more days before AS_OF."""
+    active = employees[employees["EndDate"].isna()]  # blank EndDate = employed
+
+    last_login = (
+        log[log["LoginSuccess"] == "Success"]
+        .groupby("UserName")["Date"].max()
+        .rename("LastLoginDate")
+        .reset_index()
+    )
+    # Inner join: only active employees with at least one successful login.
+    joined = active.merge(last_login, on="UserName", how="inner")
+    never_logged_in = len(active) - len(joined)
+
+    joined["TimeToLogin"] = (AS_OF - joined["LastLoginDate"]).dt.days
+    inactive = joined[joined["TimeToLogin"] >= min_days].sort_values(
+        ["TimeToLogin", "UserName"], ascending=[False, True]
+    )
+
+    lines = [
+        f"## Inactive accounts ({min_days}+ days, not terminated)",
+        "",
+        f"Employees with a blank `EndDate` and at least one successful login "
+        f"whose last successful login was {min_days} or more days before "
+        f"{AS_OF:%B %-d, %Y}. `TimeToLogin` = days from `LastLoginDate` to "
+        f"{AS_OF:%Y-%m-%d}. *Join:* not-terminated employees INNER JOIN each "
+        "username's last successful login, on `UserName`. Only successful "
+        "logins count as logging in; failed attempts are ignored.",
+        "",
+        f"- **Accounts found:** {len(inactive):,}",
+        f"- **Not listed:** {never_logged_in:,} not-terminated employees with "
+        "no successful login in the log at all (no last-login date exists).",
+        "",
+        "| UserName | LastLoginDate | TimeToLogin |",
+        "|---|---|---:|",
+    ]
+    lines += [
+        f"| {r.UserName} | {r.LastLoginDate:%Y-%m-%d} | {r.TimeToLogin} |"
+        for r in inactive.itertuples()
+    ]
+    lines.append("")
+    return lines
+
+
 def write_facts(sections, bottom_sections=()):
     """Rewrite FACTS.md from scratch so it always matches the latest run.
 
@@ -374,6 +421,8 @@ def main():
     post_term_summary, post_term_full = post_termination_logins(log, employees)
     sections.append(post_term_summary)
     bottom_sections.append(post_term_full)
+
+    sections.append(inactive_accounts(log, employees))
 
     write_facts(sections, bottom_sections)
 

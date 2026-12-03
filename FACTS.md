@@ -73,6 +73,18 @@ Logins where the employee's `EndDate` is at least one day before the login `Date
 | HMacMenamin51 | Hugues MacMenamin | 2022-11-18 | 319 | 239 | 80 | 2022-11-21 | 2022-11-30 |
 | RGiannoni72 | Richard Giannoni | 2022-11-22 | 123 | 97 | 26 | 2022-11-23 | 2022-11-30 |
 
+## Inactive accounts (30+ days, not terminated)
+
+Employees with a blank `EndDate` and at least one successful login whose last successful login was 30 or more days before December 1, 2022. `TimeToLogin` = days from `LastLoginDate` to 2022-12-01. *Join:* not-terminated employees INNER JOIN each username's last successful login, on `UserName`. Only successful logins count as logging in; failed attempts are ignored.
+
+- **Accounts found:** 2
+- **Not listed:** 3 not-terminated employees with no successful login in the log at all (no last-login date exists).
+
+| UserName | LastLoginDate | TimeToLogin |
+|---|---|---:|
+| AFilon70 | 2022-08-16 | 107 |
+| EJeanneau51 | 2022-10-17 | 45 |
+
 ## Full list: logins after termination
 
 All 4,595 logins, sorted by `LogEntry` ascending. Also saved as `post_termination_logins.csv`.

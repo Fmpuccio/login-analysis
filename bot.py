@@ -7,11 +7,17 @@ NETID = "fmpuccio"
 
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")  # write image files; no display needed
+import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 FACTS = ROOT / "FACTS.md"
+WEEKDAY_CHART = ROOT / "logins_by_weekday.png"
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -30,15 +36,42 @@ def load_data():
     return log, employees
 
 
+def weekday_counts(log):
+    """Total login attempts per day of week, Monday through Sunday."""
+    return log["Date"].dt.day_name().value_counts().reindex(WEEKDAYS, fill_value=0)
+
+
+def weekday_chart(counts):
+    """Bar chart of login attempts by day of week, saved next to FACTS.md."""
+    text, muted, grid, bar = "#191919", "#666666", "#e5e5e5", "#257de0"
+    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=200)
+    fig.patch.set_facecolor("white")
+    ax.bar([d[:3] for d in counts.index], counts.values, width=0.6, color=bar, zorder=2)
+    ax.set_title(
+        "Login attempts by day of week, May 1 – Nov 30, 2022",
+        loc="left", fontsize=12, color=text, pad=12,
+    )
+    ax.set_ylim(bottom=0)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.grid(axis="y", color=grid, linewidth=0.8, zorder=0)
+    ax.tick_params(colors=muted, length=0, labelsize=9)
+    for side in ["top", "right", "left"]:
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(muted)
+    fig.tight_layout()
+    fig.savefig(WEEKDAY_CHART)
+    plt.close(fig)
+    return WEEKDAY_CHART.name
+
+
 def basic_login_facts(log, employees):
-    """(a) total attempts, (b) % failed, (c) attempts by weekday,
+    """(a) total attempts, (b) % failed, (c) attempts by weekday with chart,
     (d) average attempts per employee per active day."""
     total = len(log)
     pct_failed = round((log["LoginSuccess"] == "Failure").mean() * 100, 2)
 
-    by_weekday = (
-        log["Date"].dt.day_name().value_counts().reindex(WEEKDAYS, fill_value=0)
-    )
+    by_weekday = weekday_counts(log)
+    chart_file = weekday_chart(by_weekday)
 
     # (d) Inner join on UserName: only usernames in the employee file count.
     emp_log = log[log["UserName"].isin(employees["UserName"])]
@@ -59,6 +92,8 @@ def basic_login_facts(log, employees):
     ]
     lines += [f"| {day} | {count:,} |" for day, count in by_weekday.items()]
     lines += [
+        "",
+        f"![Login attempts by day of week, May–Nov 2022]({chart_file})",
         "",
         f"- **(d) Average login attempts per employee per active day:** "
         f"{avg_per_active_day:.2f}",
